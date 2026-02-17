@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GarunVM | Sidebar IDE</title>
+    
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/codemirror.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/theme/dracula.min.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/codemirror.min.js"></script>
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/mode/python/python.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/mode/clike/clike.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/mode/javascript/javascript.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/mode/go/go.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/mode/ruby/ruby.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/mode/rust/rust.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/mode/php/php.min.js"></script>
+
+    <style>
+        :root { --accent: #00f2fe; --bg: #0d1117; --side: #161b22; --border: #30363d; }
+        body { margin: 0; background: var(--bg); color: white; font-family: 'Segoe UI', sans-serif; display: flex; height: 100vh; overflow: hidden; }
+        
+        /* Sidebar Styles */
+        .sidebar { width: 80px; background: var(--side); border-right: 1px solid var(--border); display: flex; flex-direction: column; align-items: center; padding-top: 15px; gap: 10px; overflow-y: auto; }
+        .lang-btn { width: 55px; height: 50px; background: transparent; border: 1px solid #444; color: #888; border-radius: 8px; cursor: pointer; font-size: 11px; font-weight: bold; transition: 0.3s; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+        .lang-btn:hover { border-color: var(--accent); color: white; }
+        .lang-btn.active { background: #30363d; border-color: var(--accent); color: var(--accent); box-shadow: 0 0 10px rgba(0, 242, 254, 0.2); }
+
+        /* Main Content */
+        .content { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+        header { height: 50px; background: var(--side); border-bottom: 1px solid var(--border); display: flex; align-items: center; padding: 0 20px; justify-content: space-between; }
+        
+        .workspace { display: flex; flex: 1; overflow: hidden; }
+        .editor-zone { flex: 1.2; border-right: 1px solid var(--border); position: relative; }
+        .terminal-zone { flex: 0.8; background: #000; display: flex; flex-direction: column; }
+        
+        .CodeMirror { height: 100% !important; font-size: 16px; }
+        #output { flex: 1; padding: 15px; color: #00ff88; font-family: 'Consolas', monospace; overflow-y: auto; white-space: pre-wrap; background: transparent; border: none; outline: none; resize: none; }
+        
+        /* Footer Controls */
+        .footer { height: 60px; background: var(--side); border-top: 1px solid var(--border); display: flex; align-items: center; padding: 0 20px; gap: 15px; }
+        .run-btn { background: var(--accent); color: #000; border: none; padding: 10px 30px; border-radius: 5px; font-weight: bold; cursor: pointer; }
+        input { background: #0d1117; color: white; border: 1px solid var(--border); padding: 8px; border-radius: 4px; flex: 1; max-width: 300px; }
+    </style>
+</head>
+<body>
+
+<div class="sidebar" id="langSidebar">
+    </div>
+
+<div class="content">
+    <header>
+        <div style="color: var(--accent); font-weight: bold;">GARUN<span style="color:white">VM</span> <small id="currentLangDisplay">PYTHON</small></div>
+        <div style="font-size: 11px; color: #555;">Cloud Sync: <span style="color:#00ff88">ON</span></div>
+    </header>
+
+    <div class="workspace">
+        <div class="editor-zone"><div id="editor-mount"></div></div>
+        <div class="terminal-zone">
+            <div style="padding:5px 15px; background:#111; font-size:10px; color:#444;">TERMINAL</div>
+            <textarea id="output" readonly placeholder="Output yahan dikhega..."></textarea>
+        </div>
+    </div>
+
+    <div class="footer">
+        <input type="text" id="stdin" placeholder="Program Input (STDIN) yahan dalein...">
+        <button class="run-btn" id="runBtn" onclick="runOnCloud()">▶ RUN</button>
+    </div>
+</div>
+
+<script>
+    let editor;
+    let currentLang = 'python';
+    
+    const langConfig = {
+        python: { name: "PY", full: "Python 3", mode: "python", code: "print('Hello Python!')\nn = input('Enter value: ')\nprint('Output:', n)" },
+        c: { name: "C", full: "C (GCC)", mode: "text/x-csrc", code: "#include <stdio.h>\nint main() {\n    printf(\"Hello C Language!\\n\");\n    return 0;\n}" },
+        cpp: { name: "C++", full: "C++ (G++)", mode: "text/x-c++src", code: "#include <iostream>\nusing namespace std;\nint main() {\n    cout << \"Hello C++!\";\n    return 0;\n}" },
+        java: { name: "JAVA", full: "Java 15", mode: "text/x-java", code: "public class Main {\n    public static void main(String[] args) {\n        System.out.println(\"Hello Java!\");\n    }\n}" },
+        javascript: { name: "JS", full: "Node.js", mode: "javascript", code: "console.log('Hello JavaScript');" },
+        go: { name: "GO", full: "Go Lang", mode: "text/x-go", code: "package main\nimport \"fmt\"\nfunc main() { fmt.Println(\"Hello Go\") }" },
+        rust: { name: "RUST", full: "Rust", mode: "text/x-rustsrc", code: "fn main() { println!(\"Hello Rust\"); }" },
+        ruby: { name: "RUBY", full: "Ruby", mode: "text/x-ruby", code: "puts 'Hello Ruby'" },
+        php: { name: "PHP", full: "PHP 8", mode: "text/x-php", code: "<?php echo 'Hello PHP'; ?>" },
+        csharp: { name: "C#", full: "C# .NET", mode: "text/x-csharp", code: "using System;\nclass P { static void Main() { Console.WriteLine(\"Hello C#\"); } }" }
+    };
+
+    window.onload = () => {
+        editor = CodeMirror(document.getElementById("editor-mount"), {
+            theme: "dracula", lineNumbers: true, autoCloseBrackets: true, mode: "python"
+        });
+        buildSidebar();
+        selectLang('python');
+    };
+
+    function buildSidebar() {
+        const sidebar = document.getElementById('langSidebar');
+        Object.keys(langConfig).forEach(key => {
+            const btn = document.createElement('button');
+            btn.className = 'lang-btn';
+            btn.id = 'btn-' + key;
+            btn.innerHTML = `<span>${langConfig[key].name}</span>`;
+            btn.onclick = () => selectLang(key);
+            sidebar.appendChild(btn);
+        });
+    }
+
+    function selectLang(key) {
+        currentLang = key;
+        document.querySelectorAll('.lang-btn').forEach(b => b.classList.remove('active'));
+        document.getElementById('btn-' + key).classList.add('active');
+        document.getElementById('currentLangDisplay').innerText = langConfig[key].full.toUpperCase();
+        
+        editor.setOption("mode", langConfig[key].mode);
+        editor.setValue(langConfig[key].code);
+    }
+
+    async function runOnCloud() {
+        const out = document.getElementById('output');
+        const btn = document.getElementById('runBtn');
+        const stdin = document.getElementById('stdin').value;
+
+        out.value = ">>> Compiling...\n";
+        btn.disabled = true;
+
+        try {
+            const response = await fetch("https://emkc.org/api/v2/piston/execute", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    language: currentLang === 'csharp' ? 'csharp.net' : currentLang,
+                    version: "*",
+                    files: [{ content: editor.getValue() }],
+                    stdin: stdin
+                })
+            });
+            const data = await response.json();
+            out.value = data.run.output || data.run.stderr || ">>> Finished.";
+        } catch (err) {
+            out.value = ">>> ERROR: Connection Failed. Host this on Vercel to fix CORS!";
+        } finally {
+            btn.disabled = false;
+        }
+    }
+</script>
+</body>
+</html>
